@@ -279,7 +279,9 @@ func TestBookingsCache(t *testing.T) {
 		t.Errorf("5 reads made %d queries, want 1", calls)
 	}
 	c.invalidate()
-	c.load(fill)
+	if _, err := c.load(fill); err != nil {
+		t.Fatal(err)
+	}
 	if calls != 2 {
 		t.Errorf("after a write the next read must hit the database; queries = %d", calls)
 	}

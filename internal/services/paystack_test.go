@@ -20,7 +20,7 @@ func TestInitiatePaymentClassifiesFailures(t *testing.T) {
 		wantErr   bool
 	}{
 		{"accepted", func(w http.ResponseWriter, r *http.Request) {
-			w.Write([]byte(`{"status":true,"message":"ok","data":{"reference":"r","status":"pay_offline","display_text":"Enter PIN"}}`))
+			_, _ = w.Write([]byte(`{"status":true,"message":"ok","data":{"reference":"r","status":"pay_offline","display_text":"Enter PIN"}}`))
 		}, false, false},
 		{"rejected request (400)", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"status":false,"message":"Invalid phone"}`, http.StatusBadRequest)
@@ -29,7 +29,7 @@ func TestInitiatePaymentClassifiesFailures(t *testing.T) {
 			http.Error(w, `{"status":false}`, http.StatusUnauthorized)
 		}, false, true},
 		{"status false with 200", func(w http.ResponseWriter, r *http.Request) {
-			w.Write([]byte(`{"status":false,"message":"declined"}`))
+			_, _ = w.Write([]byte(`{"status":false,"message":"declined"}`))
 		}, false, true},
 		{"server error (500)", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "boom", http.StatusInternalServerError)
@@ -49,17 +49,17 @@ func TestInitiatePaymentClassifiesFailures(t *testing.T) {
 		{"body cut off mid-read", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", "500")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"status":true`))
+			_, _ = w.Write([]byte(`{"status":true`))
 		}, true, true},
 		{"bad gateway (502)", func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad gateway", http.StatusBadGateway)
 		}, true, true},
 		{"unreadable success body", func(w http.ResponseWriter, r *http.Request) {
-			w.Write([]byte("not json"))
+			_, _ = w.Write([]byte("not json"))
 		}, true, true},
 		{"timeout", func(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(300 * time.Millisecond)
-			w.Write([]byte(`{"status":true}`))
+			_, _ = w.Write([]byte(`{"status":true}`))
 		}, true, true},
 	}
 	for _, c := range cases {

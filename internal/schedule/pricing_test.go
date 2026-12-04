@@ -87,7 +87,7 @@ func TestMonthOfAndBounds(t *testing.T) {
 	// Every date lies in exactly the month MonthOf says, by plain string order.
 	for _, date := range []string{"2026-11-01", "2026-11-30", "2026-12-01", "2026-12-31", "2027-01-01", "2028-02-29"} {
 		from, to, err := MonthBounds(MonthOf(date))
-		if err != nil || !(from <= date && date < to) {
+		if err != nil || date < from || date >= to {
 			t.Errorf("%s is not within its own month %s..%s (%v)", date, from, to, err)
 		}
 	}

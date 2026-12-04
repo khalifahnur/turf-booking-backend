@@ -91,7 +91,7 @@ func InitiatePayment(cfg *config.Config, phone string, email string, amount int,
 	if err != nil {
 		return "", fmt.Errorf("%w: api request failed: %v", ErrPaymentUncertain, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {

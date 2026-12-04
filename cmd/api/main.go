@@ -143,7 +143,9 @@ func main() {
 		if err := srv.Shutdown(ctx); err != nil {
 			log.Printf("Forced shutdown: %v", err)
 		}
-		mongoClient.Disconnect(ctx)
+		if err := mongoClient.Disconnect(ctx); err != nil {
+			log.Printf("Could not disconnect from MongoDB cleanly: %v", err)
+		}
 	}()
 
 	log.Printf("Server starting on port %s...\n", port)

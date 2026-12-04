@@ -375,7 +375,9 @@ func TestCampRegisterDuplicateProtection(t *testing.T) {
 
 	// Once paid, the same child cannot be bought again for that week...
 	var resp struct{ Reference string }
-	json.Unmarshal(first.Body.Bytes(), &resp)
+	if err := json.Unmarshal(first.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("reading the registration response: %v", err)
+	}
 	if reg, _ := rig.store.MarkPaid(context.Background(), resp.Reference, 250_000, rig.now); reg == nil {
 		t.Fatal("could not mark paid")
 	}
@@ -504,8 +506,9 @@ func (r *campRig) notified() []string {
 func TestCampPaymentSettlement(t *testing.T) {
 	rig := newCampRig()
 	var resp struct{ Reference string }
-	json.Unmarshal(rig.register(goodBody(body{"lunch": true})).Body.Bytes(), &resp)
-
+	if err := json.Unmarshal(rig.register(goodBody(body{"lunch": true})).Body.Bytes(), &resp); err != nil {
+		t.Fatalf("reading the registration response: %v", err)
+	}
 	if status, err := rig.h.PaymentStatus(context.Background(), resp.Reference); err != nil || status != "Pending" {
 		t.Errorf("before payment: %q, %v", status, err)
 	}
@@ -543,8 +546,9 @@ func TestCampPaymentSettlement(t *testing.T) {
 func TestCampWebhookEdgeCases(t *testing.T) {
 	rig := newCampRig()
 	var resp struct{ Reference string }
-	json.Unmarshal(rig.register(goodBody(nil)).Body.Bytes(), &resp)
-
+	if err := json.Unmarshal(rig.register(goodBody(nil)).Body.Bytes(), &resp); err != nil {
+		t.Fatalf("reading the registration response: %v", err)
+	}
 	if rec := rig.webhook("charge.success", "camp-"+strings.Repeat("0", 32), 250_000); rec.Code != http.StatusOK {
 		t.Errorf("unknown reference = %d, want 200 so Paystack stops retrying", rec.Code)
 	}
@@ -575,7 +579,9 @@ func TestCampWebhookEdgeCases(t *testing.T) {
 func TestCampAdminList(t *testing.T) {
 	rig := newCampRig()
 	var resp struct{ Reference string }
-	json.Unmarshal(rig.register(goodBody(body{"lunch": true, "weeks": []string{"2026-11-02", "2026-11-09"}})).Body.Bytes(), &resp)
+	if err := json.Unmarshal(rig.register(goodBody(body{"lunch": true, "weeks": []string{"2026-11-02", "2026-11-09"}})).Body.Bytes(), &resp); err != nil {
+		t.Fatalf("reading the registration response: %v", err)
+	}
 	rig.webhook("charge.success", resp.Reference, 600_000)
 	<-rig.sms
 	rig.register(goodBody(body{"childName": "Baraka Otieno"})) // stays pending
@@ -600,10 +606,13 @@ func TestCampAdminList(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("authorised = %d", rec.Code)
 	}
-	var rows []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+	var list struct {
+		Registrations []map[string]any `json:"registrations"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
+	rows := list.Registrations
 	if len(rows) != 2 {
 		t.Fatalf("%d rows, want 2", len(rows))
 	}
@@ -633,8 +642,8 @@ func TestCampAdminList(t *testing.T) {
 	empty := newCampRig()
 	rec = httptest.NewRecorder()
 	empty.h.ListAdmin(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if strings.TrimSpace(rec.Body.String()) != "[]" {
-		t.Errorf("empty list should be [] not %q", rec.Body.String())
+	if strings.TrimSpace(rec.Body.String()) != `{"registrations":[]}` {
+		t.Errorf("an empty list should be an empty array inside the object, not %q", rec.Body.String())
 	}
 }
 
@@ -651,7 +660,9 @@ func sharedHandlers(rig *campRig) *BookingHandler {
 func TestSharedWebhookRoutesCampPaymentsAwayFromBookings(t *testing.T) {
 	rig := newCampRig()
 	var resp struct{ Reference string }
-	json.Unmarshal(rig.register(goodBody(nil)).Body.Bytes(), &resp)
+	if err := json.Unmarshal(rig.register(goodBody(nil)).Body.Bytes(), &resp); err != nil {
+		t.Fatalf("reading the registration response: %v", err)
+	}
 	b := sharedHandlers(rig)
 
 	payload := `{"event":"charge.success","data":{"reference":"` + resp.Reference + `","status":"success","amount":250000}}`
@@ -669,7 +680,9 @@ func TestSharedWebhookRoutesCampPaymentsAwayFromBookings(t *testing.T) {
 	// Unsigned or wrongly signed events must not settle anything.
 	rig2 := newCampRig()
 	var resp2 struct{ Reference string }
-	json.Unmarshal(rig2.register(goodBody(nil)).Body.Bytes(), &resp2)
+	if err := json.Unmarshal(rig2.register(goodBody(nil)).Body.Bytes(), &resp2); err != nil {
+		t.Fatalf("reading the registration response: %v", err)
+	}
 	b2 := sharedHandlers(rig2)
 	payload2 := `{"event":"charge.success","data":{"reference":"` + resp2.Reference + `","amount":250000}}`
 	for _, sig := range []string{"", "zz", sign("another-secret", payload2)} {
@@ -703,7 +716,9 @@ func TestSharedWebhookWithoutCampHandlerDoesNotTouchBookings(t *testing.T) {
 func TestPaymentStatusDispatchesToCamp(t *testing.T) {
 	rig := newCampRig()
 	var resp struct{ Reference string }
-	json.Unmarshal(rig.register(goodBody(nil)).Body.Bytes(), &resp)
+	if err := json.Unmarshal(rig.register(goodBody(nil)).Body.Bytes(), &resp); err != nil {
+		t.Fatalf("reading the registration response: %v", err)
+	}
 	b := sharedHandlers(rig)
 
 	if status, err := b.paymentStatus(resp.Reference); err != nil || status != "Pending" {
@@ -948,11 +963,16 @@ func TestCampDuplicatePaymentIsFlagged(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	rig.h.ListAdmin(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	var rows []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+	var list struct {
+		Registrations []map[string]any `json:"registrations"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range rows {
+	if len(list.Registrations) == 0 {
+		t.Fatal("the admin list is empty")
+	}
+	for _, row := range list.Registrations {
 		if row["duplicate"] != true {
 			t.Errorf("admin row not flagged: %v", row)
 		}
@@ -1014,13 +1034,17 @@ func TestCampConfirmationSMSAsSent(t *testing.T) {
 
 	reg.Lunch = false
 	reg.Program = "halfDay"
-	h.sendSMS(h.Config, reg)
+	if err := h.sendSMS(h.Config, reg); err != nil {
+		t.Fatalf("sending: %v", err)
+	}
 	if msg := sent.Get("message"); !strings.Contains(msg, "Half day 8:30am - 12:30pm,") || strings.Contains(msg, "lunch") {
 		t.Errorf("half day without lunch: %q", msg)
 	}
 	// A programme this build does not know must not panic or send an empty blurb.
 	reg.Program = "retired"
-	h.sendSMS(h.Config, reg)
+	if err := h.sendSMS(h.Config, reg); err != nil {
+		t.Fatalf("sending: %v", err)
+	}
 	if msg := sent.Get("message"); !strings.Contains(msg, "retired") {
 		t.Errorf("unknown programme: %q", msg)
 	}

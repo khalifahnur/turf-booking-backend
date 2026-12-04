@@ -485,7 +485,8 @@ func (c *CampHandler) ListAdmin(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	body, err := json.Marshal(views)
+	// An object with a "registrations" list, like the tournament and academy ones.
+	body, err := json.Marshal(map[string]any{"registrations": views})
 	if err != nil {
 		http.Error(w, "Failed to load registrations", http.StatusInternalServerError)
 		return

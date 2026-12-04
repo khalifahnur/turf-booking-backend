@@ -57,7 +57,7 @@ func (s *mongoBlockStore) find(ctx context.Context, filter bson.M) ([]models.Blo
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var blocks []models.Block
 	if err := cursor.All(ctx, &blocks); err != nil {

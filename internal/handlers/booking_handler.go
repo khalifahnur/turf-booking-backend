@@ -326,17 +326,24 @@ func (h *BookingHandler) GetBookingsAdmin(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	bookedSlots := make([]map[string]string, 0, len(bookings))
-	for _, b := range bookings {
-		bookedSlots = append(bookedSlots, adminBookingView(b))
-	}
-
-	body, err := json.Marshal(bookedSlots)
+	body, err := adminBookingsBody(bookings)
 	if err != nil {
 		http.Error(w, "Failed to load bookings", http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, body)
+}
+
+// adminBookingsBody is what the admin booking list answers with: an object with a
+// "bookings" list, like the other admin lists ("registrations", "blocks",
+// "members"), so that every one of them can grow a second field without breaking
+// its readers.
+func adminBookingsBody(bookings []models.Booking) ([]byte, error) {
+	views := make([]map[string]string, 0, len(bookings))
+	for _, b := range bookings {
+		views = append(views, adminBookingView(b))
+	}
+	return json.Marshal(map[string]any{"bookings": views})
 }
 
 // toOccupancy converts stored bookings into pitch usage. Anything it cannot

@@ -322,5 +322,26 @@ func TestBookingPaymentQueriesUseRealFieldNames(t *testing.T) {
 	if f := failPendingFilter("r"); f["bookingDetails.bookingStatus"] != statusPending {
 		t.Errorf("only a Pending booking may be failed: a paid one is never touched, got %v", f)
 	}
-	var _ = models.Booking{}
+}
+
+func TestTheAdminBookingListIsAnObjectLikeTheOtherAdminLists(t *testing.T) {
+	body, err := adminBookingsBody(nil)
+	if err != nil || strings.TrimSpace(string(body)) != `{"bookings":[]}` {
+		t.Errorf("no bookings = %s, %v; want an empty array inside the object", body, err)
+	}
+	body, err = adminBookingsBody([]models.Booking{
+		{Team: models.Team{FullName: "Brian Kamau", PhoneNumber: plainPhone}, BookingDetails: models.BookingDetails{Date: nov(5), Time: "21:00 – 23:00", PitchType: "8Aside", BookingStatus: "Booked"}, Transaction: models.Transaction{Amount: 10_000}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Bookings []map[string]string `json:"bookings"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Bookings) != 1 || out.Bookings[0]["userName"] != "Brian Kamau" || out.Bookings[0]["amount"] != "10000" || out.Bookings[0]["status"] != "Booked" {
+		t.Errorf("bookings = %v", out.Bookings)
+	}
 }

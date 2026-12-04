@@ -606,10 +606,13 @@ func TestCampAdminList(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("authorised = %d", rec.Code)
 	}
-	var rows []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+	var list struct {
+		Registrations []map[string]any `json:"registrations"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
+	rows := list.Registrations
 	if len(rows) != 2 {
 		t.Fatalf("%d rows, want 2", len(rows))
 	}
@@ -639,8 +642,8 @@ func TestCampAdminList(t *testing.T) {
 	empty := newCampRig()
 	rec = httptest.NewRecorder()
 	empty.h.ListAdmin(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if strings.TrimSpace(rec.Body.String()) != "[]" {
-		t.Errorf("empty list should be [] not %q", rec.Body.String())
+	if strings.TrimSpace(rec.Body.String()) != `{"registrations":[]}` {
+		t.Errorf("an empty list should be an empty array inside the object, not %q", rec.Body.String())
 	}
 }
 
@@ -960,11 +963,16 @@ func TestCampDuplicatePaymentIsFlagged(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	rig.h.ListAdmin(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	var rows []map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+	var list struct {
+		Registrations []map[string]any `json:"registrations"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
 		t.Fatal(err)
 	}
-	for _, row := range rows {
+	if len(list.Registrations) == 0 {
+		t.Fatal("the admin list is empty")
+	}
+	for _, row := range list.Registrations {
 		if row["duplicate"] != true {
 			t.Errorf("admin row not flagged: %v", row)
 		}

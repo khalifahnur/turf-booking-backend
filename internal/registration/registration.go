@@ -41,8 +41,8 @@ const (
 const (
 	// MinPlayers and MaxPlayers bound the squad size a team states. They are
 	// sanity limits against typos, not the tournament's squad rules.
-	MinPlayers = 5
-	MaxPlayers = 40
+	MinPlayers = 7
+	MaxPlayers = 15
 
 	// RulesVersion identifies the tournament rules a team ticked. The form sends
 	// the version it displayed and registration is refused if it is not this

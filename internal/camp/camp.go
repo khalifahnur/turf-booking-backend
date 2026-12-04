@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -187,25 +186,8 @@ func RangeLabel(w Week) string {
 }
 
 // FormatKES renders shillings the way the site and text messages show them:
-// "Ksh 3,000".
-func FormatKES(n int) string {
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	digits := strconv.Itoa(n)
-	var b strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(d)
-	}
-	if neg {
-		return "Ksh -" + b.String()
-	}
-	return "Ksh " + b.String()
-}
+// "Ksh 3,000". It is schedule.FormatKES, so there is one way money is written.
+func FormatKES(n int) string { return schedule.FormatKES(n) }
 
 // ProgramSummary describes what was bought: "Full day 8:30am - 4:00pm + lunch".
 func ProgramSummary(p Program, lunch bool) string {

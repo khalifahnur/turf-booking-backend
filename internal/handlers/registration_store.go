@@ -144,7 +144,7 @@ func (s *mongoRegistrationStore) TournamentSlots(ctx context.Context, pendingAft
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var found []models.Registration
 	if err := cursor.All(ctx, &found); err != nil {
@@ -176,7 +176,7 @@ func (s *mongoRegistrationStore) TeamHolds(ctx context.Context, teamKey string, 
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var found []models.Registration
 	if err := cursor.All(ctx, &found); err != nil {
@@ -256,7 +256,7 @@ func (s *mongoRegistrationStore) ListForAdmin(ctx context.Context, kind string) 
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var regs []models.Registration
 	if err := cursor.All(ctx, &regs); err != nil {

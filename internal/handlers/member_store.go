@@ -67,7 +67,7 @@ func (s *mongoMemberStore) List(ctx context.Context) ([]models.Member, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var members []models.Member
 	if err := cursor.All(ctx, &members); err != nil {

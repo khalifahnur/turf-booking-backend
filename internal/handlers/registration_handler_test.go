@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha512"
 	"encoding/hex"
@@ -155,7 +156,7 @@ func (f *regFlow) event(reference, event, status string) *httptest.ResponseRecor
 
 func (f *regFlow) status(t *testing.T, reference string) string {
 	t.Helper()
-	got, err := f.store.Status(nil, reference)
+	got, err := f.store.Status(context.Background(), reference)
 	if err != nil {
 		t.Fatalf("status of %s: %v", reference, err)
 	}
@@ -774,7 +775,7 @@ func TestThePaymentSocketSeesRegistrationStatuses(t *testing.T) {
 	out := f.mustTeam(t, nil)
 	check := func(want string) {
 		t.Helper()
-		got, err := f.h.PaymentStatus(nil, out.Reference)
+		got, err := f.h.PaymentStatus(context.Background(), out.Reference)
 		if err != nil || got != want {
 			t.Errorf("PaymentStatus = %q, %v; want %q", got, err, want)
 		}
@@ -782,7 +783,7 @@ func TestThePaymentSocketSeesRegistrationStatuses(t *testing.T) {
 	check("Pending")
 	f.pay(out.Reference, 200_000)
 	check("Completed")
-	if _, err := f.h.PaymentStatus(nil, "tourney-"+strings.Repeat("0", 32)); !errors.Is(err, errUnknownReference) {
+	if _, err := f.h.PaymentStatus(context.Background(), "tourney-"+strings.Repeat("0", 32)); !errors.Is(err, errUnknownReference) {
 		t.Errorf("unknown reference: %v", err)
 	}
 	f.store.rows[0].Status = "Expired"

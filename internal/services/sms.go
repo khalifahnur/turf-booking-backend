@@ -112,7 +112,7 @@ func sendSMS(cfg *config.Config, phone, message string) error {
 	if err != nil {
 		return fmt.Errorf("failed to execute SMS request: %w", err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 
 	body, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 

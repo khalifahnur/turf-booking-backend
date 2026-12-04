@@ -118,7 +118,7 @@ func (s *mongoCampStore) Conflicts(ctx context.Context, childKey, phone string, 
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var found []models.CampRegistration
 	if err := cursor.All(ctx, &found); err != nil {
@@ -196,7 +196,7 @@ func (s *mongoCampStore) ListForAdmin(ctx context.Context) ([]models.CampRegistr
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var regs []models.CampRegistration
 	if err := cursor.All(ctx, &regs); err != nil {

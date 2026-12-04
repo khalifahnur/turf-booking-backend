@@ -121,7 +121,7 @@ func (s *mongoBookingStore) Occupancy(ctx context.Context, date string) ([]sched
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var existing []models.Booking
 	if err := cursor.All(ctx, &existing); err != nil {
@@ -149,7 +149,7 @@ func (s *mongoBookingStore) memberMonths(ctx context.Context, phone, month strin
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var found []models.Booking
 	if err := cursor.All(ctx, &found); err != nil {

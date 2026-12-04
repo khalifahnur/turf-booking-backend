@@ -126,7 +126,10 @@ func TestUserErrorMarksTheResponseAndCORSExposesIt(t *testing.T) {
 	if rec.Code != http.StatusBadGateway || rec.Header().Get(UserMessageHeader) != "1" || rec.Body.String() != "Please check your phone.\n" {
 		t.Errorf("UserError = %d %v %q", rec.Code, rec.Header(), rec.Body.String())
 	}
-	if plain := httptest.NewRecorder(); func() bool { http.Error(plain, "x", 502); return plain.Header().Get(UserMessageHeader) != "" }() {
+	if plain := httptest.NewRecorder(); func() bool {
+		http.Error(plain, "x", http.StatusBadGateway)
+		return plain.Header().Get(UserMessageHeader) != ""
+	}() {
 		t.Error("an ordinary http.Error must not carry the marker")
 	}
 

@@ -23,7 +23,9 @@ type client struct {
 func (c *client) writeJSON(v any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	if err := c.conn.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
+		return err
+	}
 	return c.conn.WriteJSON(v)
 }
 
@@ -61,7 +63,8 @@ func (h *PaymentHub) AddClient(reference string, conn *websocket.Conn) (*Handle,
 	}
 	c := &client{conn: conn}
 	if old, ok := h.clients[reference]; ok {
-		old.conn.Close()
+		// The old connection is being replaced; whether it closes cleanly does not matter.
+		_ = old.conn.Close()
 	}
 	h.clients[reference] = c
 	return &Handle{hub: h, reference: reference, c: c}, true
@@ -93,12 +96,14 @@ func (h *PaymentHub) NotifyClient(reference string, status string) {
 	if !exists {
 		return
 	}
-	c.writeJSON(map[string]string{
+	// A client that has gone cannot be told, and does not need to be: the status is
+	// kept in the database and is sent again when the page reconnects.
+	_ = c.writeJSON(map[string]string{
 		"reference": reference,
 		"status":    status,
 	})
 
 	if status == "Completed" || status == "Failed" {
-		c.conn.Close()
+		_ = c.conn.Close()
 	}
 }

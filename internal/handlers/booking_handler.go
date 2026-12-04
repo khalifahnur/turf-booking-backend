@@ -184,7 +184,8 @@ func validReference(s string) bool {
 func writeJSON(w http.ResponseWriter, status int, body []byte) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	w.Write(body)
+	// If the client has gone, there is nobody to tell; the status line is already sent.
+	_, _ = w.Write(body)
 }
 
 // AdminOnly gates a handler behind the shared admin API key. The key is held
@@ -238,7 +239,7 @@ func (h *BookingHandler) GetBookings(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, err
 		}
-		defer cursor.Close(ctx)
+		defer func() { _ = cursor.Close(ctx) }()
 
 		var bookings []models.Booking
 		if err := cursor.All(ctx, &bookings); err != nil {
@@ -310,7 +311,7 @@ func (h *BookingHandler) GetBookingsAdmin(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Failed to load bookings", http.StatusInternalServerError)
 		return
 	}
-	defer cursor.Close(ctx)
+	defer func() { _ = cursor.Close(ctx) }()
 
 	var bookings []models.Booking
 	if err := cursor.All(ctx, &bookings); err != nil {
@@ -784,13 +785,14 @@ func (h *BookingHandler) WSStatusHandler(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		return
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	conn.SetReadLimit(512) // clients never need to send us anything meaningful
 
 	handle, ok := h.Hub.AddClient(reference, conn)
 	if !ok {
-		conn.WriteControl(websocket.CloseMessage,
+		// The connection is closed next whether or not this courtesy frame arrives.
+		_ = conn.WriteControl(websocket.CloseMessage,
 			websocket.FormatCloseMessage(websocket.CloseTryAgainLater, "busy"),
 			time.Now().Add(time.Second))
 		return
@@ -801,11 +803,14 @@ func (h *BookingHandler) WSStatusHandler(w http.ResponseWriter, r *http.Request)
 	// socket opening, in which case the webhook had nobody to tell. Checking
 	// after registering closes that window.
 	if status, err := h.paymentStatus(reference); err == nil && (status == "Completed" || status == "Failed") {
-		handle.Send(reference, status)
+		// If this write fails the client has gone, and reconnecting asks for the status again.
+		_ = handle.Send(reference, status)
 		return
 	}
 
-	conn.SetReadDeadline(time.Now().Add(wsPongWait))
+	if err := conn.SetReadDeadline(time.Now().Add(wsPongWait)); err != nil {
+		return
+	}
 	conn.SetPongHandler(func(string) error {
 		return conn.SetReadDeadline(time.Now().Add(wsPongWait))
 	})
@@ -819,7 +824,7 @@ func (h *BookingHandler) WSStatusHandler(w http.ResponseWriter, r *http.Request)
 			select {
 			case <-ticker.C:
 				if handle.Ping() != nil {
-					conn.Close()
+					_ = conn.Close()
 					return
 				}
 			case <-done:
@@ -827,7 +832,7 @@ func (h *BookingHandler) WSStatusHandler(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}()
-	defer time.AfterFunc(wsMaxLife, func() { conn.Close() }).Stop()
+	defer time.AfterFunc(wsMaxLife, func() { _ = conn.Close() }).Stop()
 
 	for {
 		if _, _, err := conn.ReadMessage(); err != nil {

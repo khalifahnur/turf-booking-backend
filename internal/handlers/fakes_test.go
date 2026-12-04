@@ -235,6 +235,62 @@ func (f *fakeBookings) MemberMonths(_ context.Context, month string) (map[string
 	return f.memberMonths("", month)
 }
 
+func (f *fakeBookings) Settle(_ context.Context, reference string, paidCents int64) (*models.Booking, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.fail("Settle"); err != nil {
+		return nil, err
+	}
+	// The evaluator cannot run the $expr that compares the amount, so that part of
+	// the filter is applied by hand (its shape is checked in the query tests).
+	filter := settleBookingFilter(reference, paidCents)
+	delete(filter, "$expr")
+	for i := range f.rows {
+		r := &f.rows[i]
+		if !matches(docOf(*r), filter) {
+			continue
+		}
+		if paidCents > 0 && r.Transaction.Amount > 0 && paidCents < int64(r.Transaction.Amount)*100 {
+			return nil, nil
+		}
+		r.Transaction.PaymentStatus = "Completed"
+		r.BookingDetails.BookingStatus = statusBooked
+		out := *r
+		return &out, nil
+	}
+	return nil, nil
+}
+
+func (f *fakeBookings) FailPending(_ context.Context, reference string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.fail("FailPending"); err != nil {
+		return false, err
+	}
+	for i := range f.rows {
+		if matches(docOf(f.rows[i]), failPendingFilter(reference)) {
+			f.rows[i].Transaction.PaymentStatus = "Failed"
+			f.rows[i].BookingDetails.BookingStatus = "Failed"
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (f *fakeBookings) PaymentStatus(_ context.Context, reference string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.fail("PaymentStatus"); err != nil {
+		return "", err
+	}
+	for _, r := range f.rows {
+		if matches(docOf(r), paymentStatusFilter(reference)) {
+			return r.Transaction.PaymentStatus, nil
+		}
+	}
+	return "", errUnknownReference
+}
+
 // memberMonths runs the filter the MongoDB store sends over the bookings, and
 // summarises what it matches with the same function the store uses.
 func (f *fakeBookings) memberMonths(phone, month string) (map[string]MemberMonth, error) {

@@ -84,6 +84,10 @@ type BookingHandler struct {
 	// real clock.
 	pay func(cfg *config.Config, phone, email string, amountCents int, reference string) (string, error)
 	now func() time.Time
+	// notify tells the page waiting on a payment how it went, and confirmSMS texts
+	// the customer.
+	notify     func(reference, status string)
+	confirmSMS func(cfg *config.Config, phone, name, date, timeSlot string) error
 }
 
 // AttachCamp lets the webhook and the payment WebSocket serve camp payments
@@ -110,6 +114,8 @@ func NewBookingHandler(collection *mongo.Collection, cfg *config.Config, hub *ws
 		store:        &mongoBookingStore{c: collection},
 		pay:          services.InitiatePayment,
 		now:          time.Now,
+		notify:       hub.NotifyClient,
+		confirmSMS:   services.SendConfirmationSMS,
 		phoneLimiter: middleware.NewLimiter(0.3, 3), // 3 attempts, then one every ~3 minutes
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:   1024,
@@ -673,64 +679,13 @@ func (h *BookingHandler) PaystackWebhook(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if event.Event == "charge.success" {
-
-		filter := bson.M{
-			"transaction.reference":     reference,
-			"transaction.paymentStatus": bson.M{"$ne": "Completed"},
-		}
-
-		update := bson.M{
-			"$set": bson.M{
-				"transaction.paymentStatus":    "Completed",
-				"bookingDetails.bookingStatus": statusBooked,
-			},
-		}
-
-		var updatedBooking models.Booking
-
-		// Paystack may hang up before the write returns; the booking must still
-		// be recorded, so the write does not follow the request's cancellation.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
-		defer cancel()
-
-		opts := options.FindOneAndUpdate().SetReturnDocument(options.After)
-		err := h.Collection.FindOneAndUpdate(ctx, filter, update, opts).Decode(&updatedBooking)
-
-		if err != nil {
-			if errors.Is(err, mongo.ErrNoDocuments) {
-				log.Printf("Webhook ignored: Reference %s already processed or not found\n", reference)
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			log.Printf("Failed to update DB for reference %s: %v\n", reference, err)
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		h.cache.invalidate()
-
-		go func() {
-			when, slot := schedule.SMSWhen(updatedBooking.BookingDetails.Date, updatedBooking.BookingDetails.Time)
-			err := services.SendConfirmationSMS(
-				h.Config,
-				updatedBooking.Team.PhoneNumber,
-				updatedBooking.Team.FullName,
-				when,
-				slot,
-			)
-			if err != nil {
-				log.Printf("[SMS_ERROR] Failed to send SMS for ref %s: %v\n", reference, err)
-			}
-		}()
-
-		h.Hub.NotifyClient(reference, "Completed")
-		w.WriteHeader(http.StatusOK)
-		return
-
-	}
-
-	h.Hub.NotifyClient(reference, "Failed")
-	w.WriteHeader(http.StatusOK)
+	h.handleBookingEvent(w, r, paystackEvent{
+		Event:       event.Event,
+		Reference:   reference,
+		Status:      event.Data.Status,
+		Currency:    event.Data.Currency,
+		AmountCents: event.Data.Amount,
+	})
 }
 
 func (h *BookingHandler) paymentStatus(reference string) (string, error) {
@@ -751,16 +706,7 @@ func (h *BookingHandler) paymentStatus(reference string) (string, error) {
 		return h.registrations.PaymentStatus(ctx, reference)
 	}
 
-	var b models.Booking
-	err := h.Collection.FindOne(ctx, bson.M{"transaction.reference": reference},
-		options.FindOne().SetProjection(bson.M{"transaction.paymentStatus": 1})).Decode(&b)
-	if errors.Is(err, mongo.ErrNoDocuments) {
-		return "", errUnknownReference
-	}
-	if err != nil {
-		return "", err
-	}
-	return b.Transaction.PaymentStatus, nil
+	return h.store.PaymentStatus(ctx, reference)
 }
 
 func (h *BookingHandler) WSStatusHandler(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log"
 
 	"turf-booking-backend/internal/models"
@@ -26,6 +27,20 @@ type bookingStore interface {
 	MemberMonth(ctx context.Context, phone, month string) (MemberMonth, error)
 	// MemberMonths is MemberMonth for every number that has booked in the month.
 	MemberMonths(ctx context.Context, month string) (map[string]MemberMonth, error)
+	// Settle moves the booking with this payment reference to paid and returns it.
+	// It returns nil, nil when nothing was settled: the reference is unknown, it
+	// was already paid (which makes a repeated webhook harmless), or paidCents is
+	// positive but less than the price recorded on the booking. A paidCents of 0
+	// means the amount is unknown and is accepted, since refusing a payment
+	// Paystack confirmed is the worse error; so is a booking from before prices
+	// were recorded.
+	Settle(ctx context.Context, reference string, paidCents int64) (*models.Booking, error)
+	// FailPending fails the booking with this reference if it is still Pending and
+	// reports whether it did; a paid one is never touched.
+	FailPending(ctx context.Context, reference string) (bool, error)
+	// PaymentStatus is the booking's payment status ("Pending", "Completed" or
+	// "Failed"), or errUnknownReference.
+	PaymentStatus(ctx context.Context, reference string) (string, error)
 }
 
 // MemberMonth is where a number stands with the member discount in a month.
@@ -102,6 +117,37 @@ func summariseMemberMonths(bookings []models.Booking) map[string]MemberMonth {
 // exists in older rows).
 func isPaid(status string) bool { return status == statusBooked || status == statusConfirmed }
 
+// settleBookingFilter matches the booking a successful charge settles. The
+// amount is compared inside the same atomic update as the status change, so a
+// payment that is short of the price can never be settled by a race. A booking
+// from before prices were recorded has no amount, which compares lower than any
+// number, so it passes.
+func settleBookingFilter(reference string, paidCents int64) bson.M {
+	f := bson.M{
+		"transaction.reference":     reference,
+		"transaction.paymentStatus": bson.M{"$ne": "Completed"},
+	}
+	if paidCents > 0 {
+		f["$expr"] = bson.M{"$gte": bson.A{paidCents, bson.M{"$multiply": bson.A{"$transaction.amount", 100}}}}
+	}
+	return f
+}
+
+func settleBookingUpdate() bson.M {
+	return bson.M{"$set": bson.M{
+		"transaction.paymentStatus":    "Completed",
+		"bookingDetails.bookingStatus": statusBooked,
+	}}
+}
+
+func failPendingFilter(reference string) bson.M {
+	return bson.M{"transaction.reference": reference, "bookingDetails.bookingStatus": statusPending}
+}
+
+func paymentStatusFilter(reference string) bson.M {
+	return bson.M{"transaction.reference": reference}
+}
+
 func failBookingFilter(reference string) bson.M {
 	return bson.M{"transaction.reference": reference}
 }
@@ -165,6 +211,43 @@ func (s *mongoBookingStore) MemberMonth(ctx context.Context, phone, month string
 
 func (s *mongoBookingStore) MemberMonths(ctx context.Context, month string) (map[string]MemberMonth, error) {
 	return s.memberMonths(ctx, "", month)
+}
+
+func (s *mongoBookingStore) Settle(ctx context.Context, reference string, paidCents int64) (*models.Booking, error) {
+	var b models.Booking
+	err := s.c.FindOneAndUpdate(ctx,
+		settleBookingFilter(reference, paidCents),
+		settleBookingUpdate(),
+		options.FindOneAndUpdate().SetReturnDocument(options.After),
+	).Decode(&b)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &b, nil
+}
+
+func (s *mongoBookingStore) FailPending(ctx context.Context, reference string) (bool, error) {
+	res, err := s.c.UpdateOne(ctx, failPendingFilter(reference), failBookingUpdate())
+	if err != nil {
+		return false, err
+	}
+	return res.ModifiedCount > 0, nil
+}
+
+func (s *mongoBookingStore) PaymentStatus(ctx context.Context, reference string) (string, error) {
+	var b models.Booking
+	err := s.c.FindOne(ctx, paymentStatusFilter(reference),
+		options.FindOne().SetProjection(bson.M{"transaction.paymentStatus": 1})).Decode(&b)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return "", errUnknownReference
+	}
+	if err != nil {
+		return "", err
+	}
+	return b.Transaction.PaymentStatus, nil
 }
 
 // logMarkFailed is what the booking flow does when it cannot mark a booking

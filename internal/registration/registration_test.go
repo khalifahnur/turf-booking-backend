@@ -69,12 +69,12 @@ func TestNewEntry(t *testing.T) {
 }
 
 func TestValidatePlayers(t *testing.T) {
-	for n, ok := range map[int]bool{-1: false, 0: false, 4: false, 5: true, 18: true, 40: true, 41: false, 1_000_000: false} {
+	for n, ok := range map[int]bool{-1: false, 0: false, 6: false, 7: true, 12: true, 15: true, 16: false, 1_000_000: false} {
 		if err := ValidatePlayers(n); (err == nil) != ok {
 			t.Errorf("ValidatePlayers(%d) = %v, want ok=%v", n, err, ok)
 		}
 	}
-	if err := ValidatePlayers(2); err == nil || !strings.Contains(err.Error(), "between 5 and 40") {
+	if err := ValidatePlayers(2); err == nil || !strings.Contains(err.Error(), "between 7 and 15") {
 		t.Errorf("the message must say the limits: %v", err)
 	}
 }

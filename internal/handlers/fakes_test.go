@@ -291,6 +291,31 @@ func (f *fakeBookings) PaymentStatus(_ context.Context, reference string) (strin
 	return "", errUnknownReference
 }
 
+func (f *fakeBookings) ExportBookings(_ context.Context, from, to string, paidOnly bool) ([]models.Booking, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.fail("ExportBookings"); err != nil {
+		return nil, err
+	}
+	var hit []models.Booking
+	filter := bookingExportFilter(from, to, paidOnly)
+	for _, b := range f.rows {
+		if matches(docOf(b), filter) {
+			hit = append(hit, b)
+		}
+	}
+	sort.SliceStable(hit, func(i, j int) bool {
+		if hit[i].BookingDetails.Date != hit[j].BookingDetails.Date {
+			return hit[i].BookingDetails.Date < hit[j].BookingDetails.Date
+		}
+		return hit[i].BookingDetails.CreatedAt.Before(hit[j].BookingDetails.CreatedAt)
+	})
+	if len(hit) > maxExportBookings {
+		return nil, errTooManyBookings
+	}
+	return hit, nil
+}
+
 // memberMonths runs the filter the MongoDB store sends over the bookings, and
 // summarises what it matches with the same function the store uses.
 func (f *fakeBookings) memberMonths(phone, month string) (map[string]MemberMonth, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"time"
 
 	"turf-booking-backend/internal/models"
 	"turf-booking-backend/internal/schedule"
@@ -41,6 +42,11 @@ type bookingStore interface {
 	// PaymentStatus is the booking's payment status ("Pending", "Completed" or
 	// "Failed"), or errUnknownReference.
 	PaymentStatus(ctx context.Context, reference string) (string, error)
+	// ExportBookings is what the dashboard lists (see bookingListClauses), for
+	// sessions on dates from..to inclusive (either may be ""), oldest first. When
+	// paidOnly is set, bookings still waiting for their payment are left out. It
+	// returns errTooManyBookings rather than a partial list.
+	ExportBookings(ctx context.Context, from, to string, paidOnly bool) ([]models.Booking, error)
 }
 
 // MemberMonth is where a number stands with the member discount in a month.
@@ -116,6 +122,61 @@ func summariseMemberMonths(bookings []models.Booking) map[string]MemberMonth {
 // isPaid is true for a booking whose payment has landed ("Confirmed" only
 // exists in older rows).
 func isPaid(status string) bool { return status == statusBooked || status == statusConfirmed }
+
+// legacyPaymentStatusField is where bookings saved before payments moved into
+// `transaction` kept their payment status. It is still matched so those bookings
+// stay listed.
+const legacyPaymentStatusField = "paymentDetails.paymentStatus"
+
+// maxExportBookings bounds one export, so a download can never be asked to hold
+// the whole history in memory.
+const maxExportBookings = 50_000
+
+// errTooManyBookings means an export range holds more than maxExportBookings.
+var errTooManyBookings = errors.New("too many bookings to export")
+
+// bookingListClauses are the bookings the dashboard, its export and the public
+// calendar care about: those that are paid, and (unless paidOnly) those still
+// waiting for their payment. Failed bookings are in neither.
+func bookingListClauses(paidOnly bool) bson.A {
+	paid := bson.A{
+		bson.M{"transaction.paymentStatus": "Completed"},
+		bson.M{legacyPaymentStatusField: "Completed"},
+		bson.M{"bookingDetails.bookingStatus": bson.M{"$in": []string{statusBooked, statusConfirmed}}},
+	}
+	if paidOnly {
+		return paid
+	}
+	return append(paid, bson.M{"bookingDetails.bookingStatus": statusPending})
+}
+
+// bookingExportFilter matches the listed bookings whose session is on a date from
+// from to to inclusive. Dates are YYYY-MM-DD strings, which compare in date
+// order; an empty bound is left open.
+func bookingExportFilter(from, to string, paidOnly bool) bson.M {
+	f := bson.M{"$or": bookingListClauses(paidOnly)}
+	dates := bson.M{}
+	if from != "" {
+		dates["$gte"] = from
+	}
+	if to != "" {
+		dates["$lt"] = dayAfter(to)
+	}
+	if len(dates) > 0 {
+		f["bookingDetails.date"] = dates
+	}
+	return f
+}
+
+// dayAfter is the date after a YYYY-MM-DD date, so "to" can be inclusive while the
+// filter stays a plain less-than.
+func dayAfter(date string) string {
+	day, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return date
+	}
+	return day.AddDate(0, 0, 1).Format("2006-01-02")
+}
 
 // settleBookingFilter matches the booking a successful charge settles. The
 // amount is compared inside the same atomic update as the status change, so a
@@ -248,6 +309,25 @@ func (s *mongoBookingStore) PaymentStatus(ctx context.Context, reference string)
 		return "", err
 	}
 	return b.Transaction.PaymentStatus, nil
+}
+
+func (s *mongoBookingStore) ExportBookings(ctx context.Context, from, to string, paidOnly bool) ([]models.Booking, error) {
+	cursor, err := s.c.Find(ctx, bookingExportFilter(from, to, paidOnly), options.Find().
+		SetSort(bson.D{{Key: "bookingDetails.date", Value: 1}, {Key: "bookingDetails.createdAt", Value: 1}}).
+		SetLimit(maxExportBookings+1))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cursor.Close(ctx) }()
+
+	var found []models.Booking
+	if err := cursor.All(ctx, &found); err != nil {
+		return nil, err
+	}
+	if len(found) > maxExportBookings {
+		return nil, errTooManyBookings
+	}
+	return found, nil
 }
 
 // logMarkFailed is what the booking flow does when it cannot mark a booking

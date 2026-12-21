@@ -456,10 +456,10 @@ func TestATournamentRegistrationRefusesBadDetails(t *testing.T) {
 		"one letter":          {body{"academyName": "A"}, 400, "Academy name must be"},
 		"markup in the name":  {body{"academyName": "<b>Stars</b>"}, 400, "Academy name"},
 		"a link in the name":  {body{"academyName": "Stars http://evil.example"}, 400, "Academy name"},
-		"too few players":     {body{"players": 4}, 400, "between 5 and 40"},
-		"too many players":    {body{"players": 41}, 400, "between 5 and 40"},
-		"no players":          {body{"players": 0}, 400, "between 5 and 40"},
-		"negative players":    {body{"players": -3}, 400, "between 5 and 40"},
+		"too few players":     {body{"players": 6}, 400, "between 7 and 15"},
+		"too many players":    {body{"players": 16}, 400, "between 7 and 15"},
+		"no players":          {body{"players": 0}, 400, "between 7 and 15"},
+		"negative players":    {body{"players": -3}, 400, "between 7 and 15"},
 		"players as text":     {body{"players": "twelve"}, 400, "Invalid JSON"},
 		"no category":         {body{"categories": []string{}}, 400, "at least one category"},
 		"unknown category":    {body{"categories": []string{"u12"}}, 400, "does not exist"},
@@ -956,7 +956,7 @@ func TestThePublicTournamentInfoStatesTheRulesOfTheFormAndNamesNobody(t *testing
 		t.Errorf("the public info leaked a team: %s", rec.Body.String())
 	}
 	info := f.info(t)
-	if info.FeePerCategory != 2_000 || info.MinPlayers != 5 || info.MaxPlayers != 40 || info.RulesVersion != registration.RulesVersion || info.HoldMinutes != 3 {
+	if info.FeePerCategory != 2_000 || info.MinPlayers != 7 || info.MaxPlayers != 15 || info.RulesVersion != registration.RulesVersion || info.HoldMinutes != 3 {
 		t.Errorf("info = %+v", info)
 	}
 	if len(info.Categories) != 3 || info.Categories[0].ID != "u10" || info.Categories[0].Label != "U10" || info.Categories[1].ID != "u15" || info.Categories[2].ID != "adults" {
@@ -1018,7 +1018,7 @@ func TestTheAdminSeesEveryTournamentRegistrationAndTheSlotsTaken(t *testing.T) {
 	f := newRegFlow()
 	a := f.mustTeam(t, body{"academyName": "Team A", "phoneNumber": phoneN(1), "players": 12, "categories": []string{"u10"}})
 	f.advance(time.Minute)
-	b := f.mustTeam(t, body{"academyName": "Team B", "phoneNumber": phoneN(2), "players": 20, "categories": []string{"u10", "u15"}})
+	b := f.mustTeam(t, body{"academyName": "Team B", "phoneNumber": phoneN(2), "players": 14, "categories": []string{"u10", "u15"}})
 	f.advance(time.Minute)
 	c := f.mustTeam(t, body{"academyName": "Team C", "phoneNumber": phoneN(3)})
 	f.pay(a.Reference, 200_000)
@@ -1039,7 +1039,7 @@ func TestTheAdminSeesEveryTournamentRegistrationAndTheSlotsTaken(t *testing.T) {
 		!reflect.DeepEqual(v.Categories, []string{"u10"}) || v.Overflow == nil || v.ID == "" || v.RulesVersion != registration.RulesVersion {
 		t.Errorf("Team A = %+v", v)
 	}
-	if v := byName["Team B"]; v.Status != "Pending" || v.PaidAt != nil || !reflect.DeepEqual(v.Categories, []string{"u10", "u15"}) || v.Players != 20 || v.AmountKES != 4_000 {
+	if v := byName["Team B"]; v.Status != "Pending" || v.PaidAt != nil || !reflect.DeepEqual(v.Categories, []string{"u10", "u15"}) || v.Players != 14 || v.AmountKES != 4_000 {
 		t.Errorf("Team B = %+v", v)
 	}
 	if len(slots) != 3 || slots[0].Paid != 1 || slots[0].Held != 1 || slots[0].Left != 1 || slots[0].Reserved != 1 || slots[1].Held != 1 || slots[1].Left != 2 || slots[2].Left != 5 || slots[2].Reserved != 1 {

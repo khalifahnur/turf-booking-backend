@@ -97,6 +97,7 @@ func main() {
 	mux.Handle("GET /api/v1/schedule", readLimit.ByIP(hops, http.HandlerFunc(handlers.NewScheduleHandler().Get)))
 	mux.Handle("GET /api/v1/bookings", readLimit.ByIP(hops, http.HandlerFunc(bookingHandler.GetBookings)))
 	mux.Handle("GET /api/v1/admin/bookings", adminLimit.ByIP(hops, bookingHandler.AdminOnly(bookingHandler.GetBookingsAdmin)))
+	mux.Handle("GET /api/v1/admin/bookings/export", adminLimit.ByIP(hops, bookingHandler.AdminOnly(bookingHandler.ExportBookingsAdmin)))
 	mux.Handle("GET /api/v1/admin/members", adminLimit.ByIP(hops, bookingHandler.AdminOnly(bookingHandler.ListMembers)))
 	mux.Handle("POST /api/v1/admin/members", adminLimit.ByIP(hops, bookingHandler.AdminOnly(bookingHandler.AddMember)))
 	mux.Handle("DELETE /api/v1/admin/members/{phone}", adminLimit.ByIP(hops, bookingHandler.AdminOnly(bookingHandler.RemoveMember)))

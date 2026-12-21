@@ -234,10 +234,7 @@ func (h *BookingHandler) GetBookings(w http.ResponseWriter, r *http.Request) {
 			// The operating day is still the previous date until the venue closes
 			// in the small hours, so its late sessions stay on the calendar.
 			"bookingDetails.date": bson.M{"$gte": schedule.OperatingDate(h.now())},
-			"$or": bson.A{
-				bson.M{"paymentDetails.paymentStatus": "Completed"},
-				bson.M{"bookingDetails.bookingStatus": bson.M{"$in": []string{statusBooked, statusPending}}},
-			},
+			"$or":                 bookingListClauses(false),
 		}
 		findOptions := options.Find().SetSort(bson.D{{Key: "bookingDetails.date", Value: 1}, {Key: "bookingDetails.time", Value: 1}})
 
@@ -305,10 +302,7 @@ func (h *BookingHandler) GetBookingsAdmin(w http.ResponseWriter, r *http.Request
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 
-	filter := bson.M{"$or": bson.A{
-		bson.M{"paymentDetails.paymentStatus": "Completed"},
-		bson.M{"bookingDetails.bookingStatus": bson.M{"$in": []string{statusBooked, statusPending}}},
-	}}
+	filter := bookingExportFilter("", "", false) // the same bookings the export lists
 	findOptions := options.Find().SetSort(bson.D{{Key: "bookingDetails.createdAt", Value: -1}})
 
 	cursor, err := h.Collection.Find(ctx, filter, findOptions)
